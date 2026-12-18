@@ -1,0 +1,41 @@
+# PraxisML as a system service on a small Linux device (measured on a Raspberry
+# Pi 4 with 2 GB). Code in /opt/praxisml/app, a virtualenv with torch in
+# /opt/praxisml/venv, data in /var/lib/praxisml owned by the praxisml user.
+# The server learns by itself what it is taught, one consolidation at a time.
+# Add --no-learning to only answer and collect lessons.
+[Unit]
+Description=PraxisML, a small language model that keeps learning
+After=network.target
+
+[Service]
+User=praxisml
+Group=praxisml
+Environment=PRAXISML_HOME=/var/lib/praxisml
+# PRAXISML_TOKEN=..., root-only (0600). Requests through a reverse proxy need
+# it; local tools on the loopback do not.
+EnvironmentFile=-/etc/praxisml/praxisml.env
+# Three of the four cores, so that answers and the other services on the device
+# keep one while it learns.
+Environment=PRAXISML_THREADS=3
+WorkingDirectory=/opt/praxisml/app
+# Loopback only: local agents reach it directly, browsers through the device's proxy.
+ExecStart=/opt/praxisml/venv/bin/python -m praxisml serve --host 127.0.0.1 --port 8766
+Restart=always
+RestartSec=10
+
+# Learning must not slow down what the device is for.
+Nice=10
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/praxisml
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

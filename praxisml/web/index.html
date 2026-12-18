@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PraxisML</title>
+<style>
+:root {
+  --bg: #f6f7f9; --fg: #1d2330; --card: #fff; --muted: #5b6475; --line: #d9dde5;
+  --accent: #0b62c4; --on-accent: #fff; --good: #1d7a3a; --bad: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14171d; --fg: #e8ebf1; --card: #1e232c; --muted: #a3acbd; --line: #343b48;
+    --accent: #6aa8ff; --on-accent: #0d1a2b; --good: #6fcf8a; --bad: #ff8a80;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14171d; --fg: #e8ebf1; --card: #1e232c; --muted: #a3acbd; --line: #343b48;
+  --accent: #6aa8ff; --on-accent: #0d1a2b; --good: #6fcf8a; --bad: #ff8a80;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+header, main { max-width: 44rem; margin: 0 auto; padding: 0 1rem; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: 1rem; }
+h1 { font-size: 1.4rem; margin: 0 auto 0 0; }
+nav { display: flex; gap: .25rem; width: 100%; margin: .5rem 0 1rem; border-bottom: 1px solid var(--line); }
+nav a { padding: .6rem .9rem; min-height: 44px; display: flex; align-items: center; color: var(--muted);
+        text-decoration: none; font-weight: 600; border-bottom: 3px solid transparent; }
+nav a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
+button, select, input { font: inherit; min-height: 44px; border-radius: .5rem; }
+input, select { border: 1px solid var(--line); background: var(--card); color: var(--fg); padding: .5rem .75rem; }
+input { width: 100%; }
+button { border: 0; padding: .5rem 1rem; background: var(--accent); color: var(--on-accent); font-weight: 600; cursor: pointer; }
+button.plain { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; margin-bottom: .75rem; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.row > * { flex: 1 1 8rem; }
+.row > input { flex: 3 1 12rem; }
+textarea { font: inherit; width: 100%; min-height: 7.5rem; margin-top: .5rem; padding: .5rem .75rem;
+  border: 1px solid var(--line); border-radius: .5rem; background: var(--card); color: var(--fg); }
+.muted { color: var(--muted); }
+.output { font: 1.3rem/1.4 ui-monospace, monospace; overflow-wrap: anywhere; margin: 0 0 .5rem; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+label { display: block; font-weight: 600; margin-bottom: .25rem; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: .1rem 1rem; margin: .5rem 0 0; }
+dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+h2 { font-size: 1.1rem; margin: 0 0 .25rem; }
+h3 { font-size: 1rem; margin: 1rem 0 0; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PraxisML</h1>
+  <button class="plain" id="language" type="button"></button>
+  <button class="plain" id="theme" type="button"></button>
+  <button class="plain" id="logout" type="button" hidden></button>
+  <nav id="tabs" hidden>
+    <a href="#ask" data-text="ask"></a>
+    <a href="#model" data-text="model"></a>
+    <a href="#pending" data-text="pending"></a>
+  </nav>
+</header>
+<main>
+  <p id="status" class="muted" role="status"></p>
+
+  <form id="login" class="card" hidden>
+    <label for="token" data-text="token"></label>
+    <input id="token" type="password" autocomplete="current-password" required>
+    <div class="row"><button type="submit" data-text="enter"></button></div>
+  </form>
+
+  <section id="view-ask" hidden>
+    <form id="ask-form" class="card">
+      <label for="ask-input" data-text="request"></label>
+      <input id="ask-input" maxlength="200" required>
+      <div class="row">
+        <select id="ask-language"></select>
+        <button type="submit" data-text="ask"></button>
+      </div>
+    </form>
+    <div id="answer" class="card" hidden aria-live="polite"></div>
+  </section>
+
+  <section id="view-model" hidden></section>
+  <section id="view-pending" hidden></section>
+</main>
+<script>
+"use strict";
+const TEXT = {
+  en: {
+    ask: "Ask", model: "Model", pending: "Pending", token: "Access token", enter: "Enter",
+    logout: "Log out", request: "Request", loading: "Loading…", error: "Something went wrong: ",
+    unauthorized: "Wrong or missing token.",
+    unknown: "It does not know: the request is now waiting in Pending for a teacher.",
+    confidence: "Confidence", language: "Language", curriculum: "Curriculum requests",
+    lessons: "Lessons taught", learned: "Last learning", lessons_known: "Lessons known",
+    retention: "Curriculum still known", learning: "Learning", never: "Nothing learned yet",
+    rejected: "Last attempt not adopted", rejected_value: "{lessons} of the lessons, {retention} of the curriculum, {honesty} honest",
+    honesty: "Unseen nouns not invented",
+    no_languages: "No language imported yet.", no_pending: "Nothing is waiting.",
+    answer: "Answer to teach, one sentence", teach: "Teach",
+    taught: "Taught. The model learns it in the background: it can take a while.",
+    discard: "Discard", discarded: "Discarded.", wrong: "Wrong",
+    wrong_queued: "Marked as wrong: it is now waiting in Pending for the right answer.",
+    guess: "Not sure enough, it would have said: {guess}",
+    said: "It said: {said}", said_wrong: "It said {said}, marked as wrong.",
+    proposal: "{source} proposes {response}: teach it as it is to confirm it.",
+    theme_system: "Theme: system", theme_light: "Theme: light", theme_dark: "Theme: dark",
+    switch_language: "Italiano",
+  },
+  it: {
+    ask: "Chiedi", model: "Modello", pending: "In attesa", token: "Token di accesso", enter: "Entra",
+    logout: "Esci", request: "Richiesta", loading: "Caricamento…", error: "Qualcosa non va: ",
+    unauthorized: "Token errato o mancante.",
+    unknown: "Non lo sa: la richiesta ora è in attesa di un insegnante.",
+    confidence: "Confidenza", language: "Lingua", curriculum: "Richieste del curriculum",
+    lessons: "Lezioni insegnate", learned: "Ultimo apprendimento", lessons_known: "Lezioni che sa",
+    retention: "Curriculum che sa ancora", learning: "Apprendimento", never: "Non ha ancora imparato niente",
+    rejected: "Ultimo tentativo non adottato", rejected_value: "{lessons} delle lezioni, {retention} del curriculum, {honesty} di onestà",
+    honesty: "Nomi mai visti non inventati",
+    no_languages: "Nessuna lingua importata.", no_pending: "Niente in attesa.",
+    answer: "Risposta da insegnare, una frase", teach: "Insegna",
+    taught: "Insegnato. Il modello lo impara in background: può volerci un po'.",
+    discard: "Scarta", discarded: "Scartata.", wrong: "Sbagliata",
+    wrong_queued: "Segnata come sbagliata: ora è in attesa della risposta giusta.",
+    guess: "Non abbastanza sicuro, avrebbe detto: {guess}",
+    said: "Ha detto: {said}", said_wrong: "Ha detto {said}, segnata come sbagliata.",
+    proposal: "{source} propone {response}: insegnala così com'è per confermarla.",
+    theme_system: "Tema: sistema", theme_light: "Tema: chiaro", theme_dark: "Tema: scuro",
+    switch_language: "English",
+  },
+};
+const VIEWS = ["ask", "model", "pending"];
+const THEMES = ["system", "light", "dark"];
+const $ = (id) => document.getElementById(id);
+
+// Browser storage is a convenience: a private window that refuses it still works.
+function load(key, fallback) { try { return localStorage.getItem(key) || fallback; } catch { return fallback; } }
+function save(key, value) { try { value ? localStorage.setItem(key, value) : localStorage.removeItem(key); } catch {} }
+
+let language = load("praxisml.language", navigator.language.startsWith("it") ? "it" : "en");
+let theme = load("praxisml.theme", "system");
+let token = load("praxisml.token", "");
+let languages = [];
+
+const t = (key) => TEXT[language][key];
+const fill = (text, values) => Object.entries(values).reduce(
+  (result, [key, value]) => result.replace("{" + key + "}", value), text);
+const percent = (share) => Math.round(share * 1000) / 10 + "%";
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function details(pairs) {
+  const list = element("dl");
+  for (const [key, value] of pairs) list.append(element("dt", t(key)), element("dd", value));
+  return list;
+}
+
+function status(text, isError) {
+  $("status").textContent = text || "";
+  $("status").className = isError ? "bad" : "muted";
+}
+
+// Relative paths: behind a proxy the page lives under a prefix and so does the API.
+async function api(method, path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = "Bearer " + token;
+  const response = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    const hadToken = Boolean(token);
+    showLogin();
+    status(hadToken ? t("unauthorized") : "", hadToken);
+    throw Object.assign(new Error(t("unauthorized")), { unauthorized: true });
+  }
+  if (!response.ok) throw new Error(data.error || response.status);
+  return data;
+}
+
+function renderModel() {
+  const view = $("view-model");
+  if (!languages.length) return view.replaceChildren(element("p", t("no_languages"), "muted"));
+  view.replaceChildren(...languages.map((each) => {
+    const card = element("article", undefined, "card");
+    const report = each.report;
+    const adopted = report && report.after ? report : null;
+    card.append(element("h2", each.name + " (" + each.language + ")"), details([
+      ["curriculum", String(each.curriculum)],
+      ["lessons", String(each.lessons)],
+      ["learned", adopted ? adopted.learned_at.replace("T", " ").slice(0, 16) : t("never")],
+      ...(adopted ? [["lessons_known", percent(adopted.after.lessons)],
+                     ["retention", percent(adopted.after.retention)],
+                     ["honesty", percent(adopted.after.honesty)]] : []),
+      ...(report && report.rejected ? [["rejected", fill(t("rejected_value"), {
+        lessons: percent(report.rejected.after.lessons),
+        retention: percent(report.rejected.after.retention),
+        honesty: percent(report.rejected.after.honesty) })]] : []),
+      ...(each.learning ? [["learning", each.learning]] : []),
+      ...(each.learning_error ? [["learning", each.learning_error]] : []),
+    ]));
+    return card;
+  }));
+}
+
+async function renderPending() {
+  const view = $("view-pending");
+  const rows = await api("GET", "pending");
+  if (!rows.length) return view.replaceChildren(element("p", t("no_pending"), "muted"));
+  view.replaceChildren(...rows.map((row) => {
+    const form = element("form", undefined, "card");
+    const answer = element("input");
+    const proposal = row.proposal;
+    answer.maxLength = 120; answer.required = true; answer.placeholder = t("answer");
+    answer.setAttribute("aria-label", t("answer"));
+    if (proposal) answer.value = proposal.response;
+    const discard = element("button", t("discard"), "plain");
+    discard.type = "button";
+    discard.addEventListener("click", async () => {
+      try {
+        await api("POST", "pending/discard", { prompt: row.prompt, language: row.language });
+        status(t("discarded"));
+        await renderPending();
+      } catch (error) { status(t("error") + error.message, true); }
+    });
+    const fields = element("div", undefined, "row"), buttons = element("div", undefined, "row");
+    fields.append(answer);
+    buttons.append(element("button", t("teach")), discard);
+    form.append(element("p", row.prompt, "output"),
+                element("p", row.language + " · " + fill(t(row.wrong ? "said_wrong" : "said"), row),
+                        row.wrong ? "bad" : "muted"),
+                ...(proposal ? [element("p", fill(t("proposal"), proposal), "muted")] : []),
+                fields, buttons);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        // A proposal taught unchanged keeps its author as source: retracting
+        // that source removes every lesson the agent wrote, confirmed or not.
+        const unchanged = proposal && answer.value.trim() === proposal.response;
+        await api("POST", `languages/${encodeURIComponent(row.language)}/lessons`, {
+          lessons: [{ prompt: row.prompt, response: answer.value }],
+          source: unchanged ? proposal.source : "web" });
+        status(t("taught"));
+        await renderPending();
+      } catch (error) { status(t("error") + error.message, true); }
+    });
+    return form;
+  }));
+}
+
+async function ask(event) {
+  event.preventDefault();
+  const box = $("answer");
+  box.hidden = false;
+  box.replaceChildren(element("p", t("loading"), "muted"));
+  try {
+    const prompt = $("ask-input").value;
+    const result = await api("POST", "ask", { prompt, language: $("ask-language").value || null });
+    // A confident answer can still be wrong, and then it never reaches
+    // Pending by itself: the person asking sends it there.
+    const wrong = element("button", t("wrong"), "plain");
+    wrong.type = "button";
+    wrong.addEventListener("click", async () => {
+      try {
+        await api("POST", "pending/wrong", { prompt, language: result.language, answer: result.answer });
+        box.replaceChildren(element("p", t("wrong_queued"), "bad"));
+      } catch (error) { status(t("error") + error.message, true); }
+    });
+    // The box is ready for the next request, so the answer carries this one.
+    // After an error the request stays, to be sent again.
+    $("ask-input").value = "";
+    $("ask-input").focus();
+    box.replaceChildren(
+      element("p", prompt, "muted"),
+      element("p", result.answer, "output " + (result.known ? "good" : "")),
+      ...(result.known ? [details([["language", result.language],
+                                   ["confidence", percent(result.confidence)]]), wrong]
+                       : [...(result.guess ? [element("p", fill(t("guess"), result), "muted")] : []),
+                          element("p", t("unknown"), "bad")]));
+  } catch (error) { box.replaceChildren(element("p", t("error") + error.message, "bad")); }
+}
+
+function showLogin() {
+  token = ""; save("praxisml.token", "");
+  $("login").hidden = false; $("tabs").hidden = true; $("logout").hidden = true;
+  for (const name of VIEWS) $("view-" + name).hidden = true;
+}
+
+// The URL decides the view: back, forward and a bookmarked link all work, and an
+// unknown address falls back to #ask.
+async function route() {
+  const name = location.hash.slice(1);
+  if (!VIEWS.includes(name)) return location.replace("#ask");
+  // No token up front: on the loopback the API needs none, and a 401 asks for it.
+  $("login").hidden = true; $("tabs").hidden = false; $("logout").hidden = !token;
+  for (const link of document.querySelectorAll("nav a")) {
+    if (link.hash === "#" + name) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  for (const view of VIEWS) $("view-" + view).hidden = view !== name;
+  status(t("loading"));
+  try {
+    languages = await api("GET", "languages");
+    if (name === "ask") {
+      const chosen = $("ask-language").value;
+      $("ask-language").replaceChildren(...languages.map((each) => {
+        const node = element("option", each.name); node.value = each.language; return node;
+      }));
+      // Nothing chosen yet: the language of the page, when the model speaks it.
+      const wanted = chosen || language;
+      if (languages.some((each) => each.language === wanted)) $("ask-language").value = wanted;
+    }
+    if (name === "model") renderModel();
+    if (name === "pending") await renderPending();
+    status("");
+  } catch (error) { if (!error.unauthorized) status(t("error") + error.message, true); }
+}
+
+function applyTexts() {
+  document.documentElement.lang = language;
+  for (const node of document.querySelectorAll("[data-text]")) node.textContent = t(node.dataset.text);
+  $("language").textContent = t("switch_language");
+  $("theme").textContent = t("theme_" + theme);
+  $("logout").textContent = t("logout");
+  $("ask-language").setAttribute("aria-label", t("language"));
+}
+
+function applyTheme() {
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+}
+
+$("language").addEventListener("click", () => {
+  language = language === "it" ? "en" : "it"; save("praxisml.language", language); applyTexts(); route();
+});
+$("theme").addEventListener("click", () => {
+  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]; save("praxisml.theme", theme);
+  applyTheme(); applyTexts();
+});
+$("logout").addEventListener("click", showLogin);
+$("login").addEventListener("submit", (event) => {
+  event.preventDefault(); token = $("token").value; save("praxisml.token", token); $("token").value = ""; route();
+});
+$("ask-form").addEventListener("submit", ask);
+window.addEventListener("hashchange", route);
+applyTheme(); applyTexts(); route();
+</script>
+</body>
+</html>
